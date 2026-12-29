@@ -27,7 +27,11 @@ let usage_text : string =
 ;;
 
 let is_hex_char (c : char) : bool =
-  (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+  ((c : char) >= ('0' : char) && c <= '9')
+  || (( && ) : bool -> bool -> bool)
+       ((( >= ) : 'a -> 'a -> bool) (c : char) ('a' : char))
+       ((c : char) <= 'f')
+  || (c >= 'A' && c <= 'F' : bool)
 ;;
 
 let is_digit (c : char) : bool = c >= '0' && c <= '9'
@@ -91,4 +95,89 @@ let parse_channel (s : string) : (int, string) result =
     | Some n when n >= 0 && n <= 255 -> Ok n
     | _ -> Error (Printf.sprintf "channel '%s' out of range (0-255)" s))
   else Error (Printf.sprintf "invalid RGB channel '%s' (need 0-255)" s)
+;;
+
+let parse_rgb (raw : string) : (rgb, string) result =
+  let inner : string = raw |> String.trim |> strip_rgb_wrapper in
+  match split_components inner with
+  | [ r_str; g_str; b_str ] ->
+    (match parse_channel r_str, parse_channel g_str, parse_channel b_str with
+     | Ok r, Ok g, Ok b -> Ok { r; g; b }
+     | Error e, _, _ | _, Error e, _ | _, _, Error e -> Error e)
+  | _ ->
+    Error
+      (Printf.sprintf "invalid rgb format '%s' (expected 3 numbers between 0-255)" raw)
+;;
+
+let format_rgb (color : rgb) : string =
+  Printf.sprintf "#%02x%02x%02x" color.r color.g color.b
+;;
+
+let format_hex (color : rgb) : string =
+  Printf.sprintf "rgb(%d, %d, %d)" color.r color.g color.b
+;;
+
+let detect_format raw =
+  let trimmed : string = String.trim raw in
+  let lower : string = String.lowercase_ascii trimmed in
+  if String.length trimmed > 0 && trimmed.[0] = '#'
+  then Hex
+  else if
+    (String.length lower >= 4 && String.sub lower 0 4 = "rgb(")
+    || String.contains trimmed '.'
+    || String.contains trimmed ' '
+    || String.contains trimmed '\t'
+  then Rgb
+  else Hex
+;;
+
+let convert_color (mode : input_mode) (raw : string) : (string, string) result =
+  let kind =
+    match mode with
+    | Auto -> detect_format raw
+    | Explicit k -> k
+  in
+  match kind with
+  | Hex -> Result.map format_rgb (parse_hex raw)
+  | Rgb -> Result.map format_hex (parse_rgb raw)
+;;
+
+let parse_mode_string (s : string) : (input_mode, string) result =
+  match String.lowercase_ascii s with
+  | "auto" -> (Ok (Auto : input_mode) : (input_mode, 'a) result)
+  | "hex" -> (Ok (Explicit Hex : input_mode) : (input_mode, 'a) result)
+  | "rgb" -> (Ok (Explicit Rgb : input_mode) : (input_mode, 'a) result)
+  | other ->
+    Error (Printf.sprintf "unknown --from format '%s' (expected: auto, hex or rgb)" other)
+;;
+
+let parse_args (argv : string list) : (cli_options, string) result =
+  let rec loop (mode : input_mode) (inputs : string list)
+    : string list -> (cli_options, string) result
+    =
+    (function
+      | [] -> Ok { mode; inputs = List.rev inputs; show_help = false }
+      | ("-h" | "--help") :: _ -> Ok { mode; inputs = []; show_help = true }
+      | ("--from" | "-f") :: value :: rest ->
+        (match parse_mode_string value with
+         | Ok new_mode -> (loop new_mode inputs rest : (cli_options, string) result)
+         | Error msg -> Error msg)
+      | [ ("--from" | "-f") ] ->
+        Error "missing value for --from (expected: auto, hex, or rgb)"
+      | arg :: rest when String.length arg >= 7 && String.sub arg 0 7 = "--from=" ->
+        let value : string =
+          (String.sub : string -> int -> int -> string)
+            (arg : string)
+            (7 : int)
+            (let leng : int = ((String.length : string -> int) arg : int) in
+             (( - ) : int -> int -> int) (leng : int) (7 : int))
+        in
+        (match parse_mode_string value with
+         | Ok new_mode -> loop new_mode inputs rest
+         | Error msg -> Error msg)
+      | arg :: _ when String.length arg > 1 && arg.[0] = '-' ->
+        Error (Printf.sprintf "unknown option '%s'. run with --help for usage." arg)
+      | value :: rest -> loop mode (value :: inputs) rest)
+  in
+  loop (Auto : input_mode) ([] : string list) (argv : string list)
 ;;
