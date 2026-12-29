@@ -1,0 +1,9 @@
+opam-version: "2.0"
+synopsis: "CLI tool to convert between hex and RGB colors"
+depends: [
+  "ocaml" {>= "4.14"}
+  "dune" {>= "3.8"}
+]
+build: [
+  ["dune" "build" "-p" name "-j" jobs "@install"]
+]
