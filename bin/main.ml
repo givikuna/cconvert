@@ -181,3 +181,62 @@ let parse_args (argv : string list) : (cli_options, string) result =
   in
   loop (Auto : input_mode) ([] : string list) (argv : string list)
 ;;
+
+let process_line (mode : input_mode) (line : string) : bool =
+  let trimmed : string = String.trim line in
+  if trimmed = ""
+  then true
+  else (
+    match convert_color mode trimmed with
+    | Ok converted ->
+      print_endline converted;
+      true
+    | Error msg ->
+      Printf.eprintf "error: %s\n%!" msg;
+      false)
+;;
+
+let process_stdin (mode : input_mode) : bool =
+  let rec loop (all_ok : bool) : bool =
+    match input_line stdin with
+    | line ->
+      loop
+        (all_ok
+         &&
+         let ok : bool = process_line mode line in
+         ok)
+    | exception End_of_file -> all_ok
+  in
+  loop true
+;;
+
+let process_list (mode : input_mode) (items : string list) : bool =
+  (List.fold_left : ('acc -> 'a -> 'acc) -> 'acc -> 'a list -> 'acc)
+    (fun (all_ok : bool) (item : string) : bool ->
+       all_ok
+       &&
+       let ok : bool = process_line mode item in
+       ok)
+    true
+    items
+;;
+
+let () : unit =
+  let argv : string list =
+    match (Array.to_list : 'a array -> 'a list) Sys.argv with
+    | _ :: rest -> rest
+    | [] -> ([] : string list)
+  in
+  match parse_args argv with
+  | Error msg ->
+    Printf.eprintf "Error: %s\n%!" msg;
+    exit 1
+  | Ok opts when opts.show_help -> print_endline usage_text
+  | Ok opts ->
+    let all_ok =
+      match opts.inputs with
+      | [] | [ "-" ] -> process_stdin opts.mode
+      | items -> process_list opts.mode items
+    in
+    if not all_ok then exit 1
+;;
